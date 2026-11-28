@@ -17,11 +17,19 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 MAX_SIDE = 960
 
 # Bundled fallbacks for characters the panel fonts lack (SIL OFL 1.1, see fonts/):
-# Latin, Greek and Cyrillic; Chinese and Japanese kana; Korean.
+# Latin, Greek and Cyrillic; Chinese and Japanese kana; Korean; then symbols,
+# arrows, dingbats, technical and math signs (⚙ ⏻ ✔ ☐ ↻ ➜ ...).
 FONT_DIR = Path(__file__).parent / "fonts"
 BUNDLED_FONTS = [
     str(FONT_DIR / name)
-    for name in ("NotoSans-Regular.ttf", "NotoSansSC-Regular.otf", "NotoSansKR-Regular.otf")
+    for name in (
+        "NotoSans-Regular.ttf",
+        "NotoSansSC-Regular.otf",
+        "NotoSansKR-Regular.otf",
+        "NotoSansSymbols2-Regular.ttf",
+        "NotoSansSymbols-Regular.ttf",
+        "NotoSansMath-Regular.ttf",
+    )
 ]
 FORMATS = ("jpeg", "png", "rgb565", "bgra")
 

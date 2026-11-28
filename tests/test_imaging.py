@@ -59,7 +59,7 @@ def test_bundled_glyphs() -> None:
 
 def test_chosen_font_first() -> None:
     """A chosen font is used first; the bundled ones fill in what it lacks."""
-    latin, cjk, _korean = imaging.BUNDLED_FONTS
+    latin, cjk, _korean, *_symbols = imaging.BUNDLED_FONTS
     assert imaging.has_glyph(latin, "A", 24) and not imaging.has_glyph(latin, "中", 24)
     assert imaging.glyph([cjk, latin], "中", 24) is not None
 
@@ -83,3 +83,9 @@ def test_fit_keeps_shape() -> None:
     assert (tall.width, tall.height) == (160, 320)
     square = imaging.cover(_png((1280, 720)), 320, 320, "jpeg")  # The knob still crops.
     assert (square.width, square.height) == (320, 320)
+
+
+def test_symbols_are_covered() -> None:
+    """Symbols and dingbats the panel fonts lack come from the bundled symbol fonts."""
+    for char in "⚙⏻✔☐↻➜✕⏸⌂":
+        assert imaging.glyph(imaging.BUNDLED_FONTS, char, 24) is not None, char

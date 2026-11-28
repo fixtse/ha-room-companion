@@ -66,7 +66,8 @@ Copy `custom_components/room_companion` into your configuration's
    - **go2rtc address** (optional), e.g. `http://192.168.1.10:1984`.
    - **Font for missing characters** (optional): characters the device's
      fonts lack are drawn with the bundled Noto Sans (Latin, Greek, Cyrillic),
-     Noto Sans SC (Chinese, Japanese kana) and Noto Sans KR (Korean). Enter the path of a
+     Noto Sans SC (Chinese, Japanese kana), Noto Sans KR (Korean) and Noto Sans
+     Symbols 2, Symbols and Math (symbols, arrows, dingbats such as ⚙ ⏻ ✔ ☐ ➜). Enter the path of a
      TTF/OTF file on the Home Assistant host to prefer another font; the
      bundled ones still cover what it lacks.
 
@@ -85,7 +86,8 @@ the device keeps it and falls back to the internet sources for five minutes
 whenever Home Assistant does not answer.
 
 With that firmware, characters the device's fonts lack (for example Chinese,
-Japanese, Korean, Greek or Cyrillic song titles) are drawn from `/glyph`.
+Japanese, Korean, Greek or Cyrillic song titles, or symbols such as ⚙ ✔ ➜ in
+names) are drawn from `/glyph`.
 
 ## Live cameras
 
@@ -153,7 +155,7 @@ action when the panel connects; `GET <base>/info` lists what is served.
 | `/image/<key>.png` | `w`, `h`, `fmt` | A picture passed to `show_message`, shrunk to fit. |
 | `/snapshot/<camera or image>` | `w`, `h` | The latest frame scaled to fit `w`×`h` (JPEG). Image entities (for example a vacuum map from Xiaomi Cloud Map Extractor or Roborock) are served the same way, without a stream. |
 | `/camera/<camera>` | `x`, `y`, `w`, `h` (percent of the screen), `r` (degrees, full screen), `stream` | An HTML page playing the camera's live stream in that rectangle, for the panel's Remote WebView server. |
-| `/glyph/<codepoint>.a8\|.png` | `size` (default 24) | One character the device's fonts lack, white, from the optional chosen font or the bundled Noto Sans, Noto Sans SC or Noto Sans KR. `.a8` is 8-bit alpha with headers `X-Width`, `X-Height`, `X-Advance`, `X-Ascent`; `.a8h` puts those four as little-endian uint16 before the alpha rows (what the firmware uses). |
+| `/glyph/<codepoint>.a8\|.png` | `size` (default 24) | One character the device's fonts lack, white, from the optional chosen font or the bundled Noto Sans, Noto Sans SC, Noto Sans KR, Noto Sans Symbols 2, Noto Sans Symbols or Noto Sans Math. `.a8` is 8-bit alpha with headers `X-Width`, `X-Height`, `X-Advance`, `X-Ascent`; `.a8h` puts those four as little-endian uint16 before the alpha rows (what the firmware uses). |
 
 Raw formats (`rgb565`, `bgra`, `a8`) carry `X-Width` and `X-Height` headers.
 `rgb565` is little endian, LVGL's native order; `swap=1` gives big endian.
@@ -169,7 +171,8 @@ firmware above has not been verified yet.
 ## License
 
 AGPL-3.0-or-later, like ESPHome Room Companion. The bundled fonts in
-`custom_components/room_companion/fonts/` (Noto Sans, Noto Sans SC and Noto Sans KR) are
+`custom_components/room_companion/fonts/` (Noto Sans, Noto Sans SC, Noto Sans KR, Noto Sans Symbols 2, Noto Sans Symbols and
+Noto Sans Math) are
 under the SIL Open Font License 1.1; their licenses are in that folder. Noto Color Emoji are under the
 SIL Open Font License 1.1 and Material Design Icons under the Apache License
 2.0; both are downloaded at run time, not shipped here.
