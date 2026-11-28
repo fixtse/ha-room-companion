@@ -245,10 +245,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomCompanionConfigEntry
             # One entity is enough to see the device come back.
             data.unsubs.append(async_track_state_change_event(hass, watched[:1], _panel_changed))
 
+    @callback
+    def _recheck_actions(_now: Any) -> None:
+        # A @callback runs on the event loop; a plain lambda would run in a
+        # worker thread, where the issue registry must not be changed.
+        _check_actions(hass, entry)
+
     _check_actions(hass, entry)
-    data.unsubs.append(async_track_time_interval(
-        hass, lambda _now: _check_actions(hass, entry), CHECK_INTERVAL
-    ))
+    data.unsubs.append(async_track_time_interval(hass, _recheck_actions, CHECK_INTERVAL))
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await announce()
