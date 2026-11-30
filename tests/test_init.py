@@ -175,6 +175,9 @@ async def test_display_feeds(hass: HomeAssistant, panel_calls) -> None:
     assert attributes["timers"][0]["local_time_iso"]
     assert hass.states.get(assist).state == "speaking"
     assert hass.states.get(assist).attributes["text"] == "Ready"
+    assert hass.states.get(assist).attributes["activity"] == {
+        "state": "speaking", "sequence": 2, "text": "Ready", "source": "sensor.kitchen_assist",
+    }
     for entity, payload in (
         ("sensor.kitchen_timers", '{"schema":"onx.timer.v1","state":"idle","timers":[]}'),
         ("sensor.kitchen_assist", '{"schema":"onx.assist.v1","e":"idle","n":2,"t":""}'),

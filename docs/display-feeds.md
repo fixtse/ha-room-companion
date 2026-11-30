@@ -33,7 +33,9 @@ sensor under **Timers → Add timer** on the panel.
 States are `listening`, `transcribed`, `speaking`, `idle`, or `error`.
 Advance the sequence for each event, even if the text repeats. The Home
 Assistant activity sensor exposes the phase as its state, with `sequence`
-and `text` attributes. Panel firmware needs attribute-based Assist
-subscriptions to use this resulting activity sensor.
+and `text` attributes. An `activity` attribute publishes the phase, sequence,
+text, and source entity ID together so a panel receives a complete update.
+Select the resulting activity sensor under **Device settings → Assist** on
+firmware that supports attribute-based Assist subscriptions.
 
 Invalid or unavailable sources make the resulting sensor unavailable.

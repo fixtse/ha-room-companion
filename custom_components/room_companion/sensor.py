@@ -106,5 +106,12 @@ class DisplayFeed(SensorEntity):
                 payload = None
             if isinstance(payload, dict) and "schema" not in payload:
                 result = _assist(payload) if self._kind == "assist" else _timers(payload, source.last_updated)
+        if result is not None:
+            state, attributes = result
+            if self._kind == "assist":
+                attributes["activity"] = {"state": state, **attributes, "source": self._source}
+            elif self._source.endswith("_timer_feed"):
+                for timer in attributes["timers"]:
+                    timer["source"] = self._source
         self._attr_available = result is not None
         self._attr_native_value, self._attr_extra_state_attributes = result or (None, None)
