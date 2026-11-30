@@ -65,13 +65,45 @@ def _timers(payload: dict, observed: datetime) -> tuple[str, dict] | None:
                     "count": count, "timers": attributes}
 
 
+def read_timer_feed(hass, source: str, state: State | None) -> tuple[str, dict] | None:
+    """A timer feed sensor's state, as the panels read it: (state, attributes) or None."""
+    if state is None:
+        return None
+    registered = er.async_get(hass).async_get(source)
+    if registered and registered.platform == "assistant_zero":
+        timers = state.attributes.get("timers")
+        if state.state not in TIMER_STATES | {"idle"} or not isinstance(timers, list):
+            return None
+        result = state.state, {
+            **{key: state.attributes[key] for key in ("name", "duration", "remaining", "count")},
+            "timers": [{**timer, "control_entity": source} for timer in timers],
+        }
+    else:
+        try:
+            payload = json.loads(state.state)
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(payload, dict) or "schema" in payload:
+            return None
+        result = _timers(payload, state.last_updated)
+        if result is None:
+            return None
+        if source.endswith("_timer_feed"):
+            for timer in result[1]["timers"]:
+                timer["source"] = source
+    # Lets a configuration page map this sensor back to its feed.
+    result[1]["feed_source"] = source
+    return result
+
+
 async def async_setup_entry(hass, entry: RoomCompanionConfigEntry, async_add_entities) -> None:
-    """Create one readable entity per source selected for this panel."""
+    """Create one readable entity per source selected for this panel, and the panel's timer list."""
+    timer_sources = list(dict.fromkeys(entry.options.get(CONF_TIMER_FEEDS, [])))
     async_add_entities([
         DisplayFeed(entry, source, kind)
         for option, kind in ((CONF_TIMER_FEEDS, "timers"), (CONF_ASSIST_FEEDS, "assist"))
         for source in dict.fromkeys(entry.options.get(option, []))
-    ])
+    ] + [PanelTimers(entry, timer_sources)])
 
 
 class DisplayFeed(SensorEntity):
@@ -104,31 +136,68 @@ class DisplayFeed(SensorEntity):
     @callback
     def _read(self, source: State | None) -> None:
         result = None
-        if source is not None:
-            registered = er.async_get(self.hass).async_get(self._source)
-            if self._kind == "timers" and registered and registered.platform == "assistant_zero":
-                timers = source.attributes.get("timers")
-                if source.state in TIMER_STATES | {"idle"} and isinstance(timers, list):
-                    result = source.state, {
-                        **{key: source.attributes[key] for key in ("name", "duration", "remaining", "count")},
-                        "timers": [{**timer, "control_entity": self._source} for timer in timers],
-                    }
-            else:
-                try:
-                    payload = json.loads(source.state)
-                except (ValueError, RecursionError):
-                    payload = None
-                if isinstance(payload, dict) and "schema" not in payload:
-                    result = _assist(payload) if self._kind == "assist" else _timers(payload, source.last_updated)
-                if result is not None:
-                    state, attributes = result
-                    if self._kind == "assist":
-                        attributes["activity"] = {"state": state, **attributes, "source": self._source}
-                    elif self._source.endswith("_timer_feed"):
-                        for timer in attributes["timers"]:
-                            timer["source"] = self._source
-        if result is not None and self._kind == "timers":
-            # Lets a configuration page map this sensor back to its feed.
-            result[1]["feed_source"] = self._source
+        if self._kind == "timers":
+            result = read_timer_feed(self.hass, self._source, source)
+        elif source is not None:
+            try:
+                payload = json.loads(source.state)
+            except (ValueError, RecursionError):
+                payload = None
+            if isinstance(payload, dict) and "schema" not in payload:
+                result = _assist(payload)
+            if result is not None:
+                state, attributes = result
+                attributes["activity"] = {"state": state, **attributes, "source": self._source}
         self._attr_available = result is not None
         self._attr_native_value, self._attr_extra_state_attributes = result or (None, None)
+
+
+class PanelTimers(SensorEntity):
+    """Every timer of the panel's timer feeds in one list, for dashboards.
+
+    The state is the number of timers; the timers attribute lists them, ringing
+    first, then running by end time, then paused. Each row names its feed
+    (feed_source) and, when it can be controlled, how: Zero timers carry
+    control_entity and timer_id (assistant_zero.control_timer); a ringing voice
+    satellite timer names its stop_button.
+    """
+
+    _attr_should_poll = False
+    _attr_icon = "mdi:timer-outline"
+    _attr_native_unit_of_measurement = "timers"
+
+    def __init__(self, entry: RoomCompanionConfigEntry, sources: list[str]) -> None:
+        self._sources = sources
+        self._attr_unique_id = f"{entry.entry_id}:panel_timers"
+        self._attr_name = f"{entry.title} timers"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self._sources:
+            self.async_on_remove(async_track_state_change_event(self.hass, self._sources, self._changed))
+        self._read()
+
+    @callback
+    def _changed(self, _event: Event[EventStateChangedData]) -> None:
+        self._read()
+        self.async_write_ha_state()
+
+    @callback
+    def _read(self) -> None:
+        rows, available = [], []
+        for source in self._sources:
+            result = read_timer_feed(self.hass, source, self.hass.states.get(source))
+            if result is None:
+                continue
+            available.append(source)
+            for timer in result[1]["timers"]:
+                row = {**timer, "feed_source": source}
+                if source.endswith("_timer_feed"):
+                    row["stop_button"] = f"button.{source[7:-len('_timer_feed')]}_stop_timer_alarm"
+                rows.append(row)
+        rank = {"ringing": 0, "active": 1, "paused": 2}
+        rows.sort(key=lambda row: (rank.get(row.get("status"), 3), row.get("fire_time") or float("inf")))
+        self._attr_native_value = len(rows)
+        self._attr_extra_state_attributes = {
+            "room_companion_timers": True, "feeds": self._sources, "available_feeds": available, "timers": rows,
+        }

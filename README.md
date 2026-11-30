@@ -30,6 +30,12 @@ today:
   go2rtc: yours, Frigate's or Home Assistant's) and serves the panel's stream
   server a page that plays it in the camera frame. Camera sound goes through
   `room_companion.play_camera_audio`. See [Live cameras](#live-cameras).
+- **Timers.** Timer feeds (Zero profiles, voice satellites, any sensor in the
+  [feed format](docs/display-feeds.md)) are sent to the panel and stay in sync
+  with its configuration page's Timers section. A **`<panel> timers`** sensor
+  lists them all, and the bundled **Room Companion timers** dashboard card
+  shows them with live countdowns and controls. See
+  [Timers card](docs/timers-card.md).
 - **Setup check.** A repair appears when the panel's ESPHome option **Allow
   the device to perform Home Assistant actions** is off.
 
@@ -130,6 +136,7 @@ instead.
 | `room_companion.show_message` | `panel`, `message`, optional `title`, `image_url`, `timeout` |
 | `room_companion.dismiss_message` | `panel` |
 | `room_companion.resend_lyrics` | `panel` |
+| `room_companion.set_timer_feeds` | `panel` or `device` (the panel's ESPHome name), `add` and/or `remove` (feed sensors) |
 | `room_companion.play_camera_audio` | `camera`, `media_player`, optional `device` (the panel's ESPHome name, for its options), `stream` |
 
 `panel` is the Room Companion entry of the panel (pick it in the action editor).

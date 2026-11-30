@@ -261,6 +261,40 @@ async def test_set_timer_feeds_from_panel(hass: HomeAssistant, panel_calls) -> N
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_panel_timers_sensor(hass: HomeAssistant, hass_client_no_auth, panel_calls) -> None:
+    """One sensor lists every timer of the panel's feeds, with how to control each."""
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    zero = registry.async_get_or_create("sensor", "assistant_zero", "profile-one", suggested_object_id="zero_maria_timers")
+    row = {"timer_id": "11111111-1111-4111-8111-111111111111", "label": "Bread", "status": "paused",
+           "duration": "0:10:00", "remaining": "0:04:00", "fire_time": None, "local_time_iso": None}
+    hass.states.async_set(zero.entity_id, "paused", {"name": "Bread", "duration": 600, "remaining": 240, "count": 1,
+                                                     "timers": [row]})
+    hass.states.async_set("sensor.kitchen_timer_feed",
+                          '{"timers":[{"name":"Tea","state":"active","duration":240,"remaining":120}]}')
+    entry = await _setup(hass, {"timer_feeds": [zero.entity_id, "sensor.kitchen_timer_feed", "sensor.missing"]})
+    state = hass.states.get("sensor.panel_timers")
+    assert state.state == "2"
+    attributes = state.attributes
+    assert attributes["room_companion_timers"] is True
+    assert attributes["available_feeds"] == [zero.entity_id, "sensor.kitchen_timer_feed"]
+    tea, bread = attributes["timers"]
+    assert tea["label"] == "Tea" and tea["status"] == "active" and tea["fire_time"]
+    assert tea["stop_button"] == "button.kitchen_stop_timer_alarm"
+    assert tea["feed_source"] == "sensor.kitchen_timer_feed"
+    assert bread == {**row, "control_entity": zero.entity_id, "feed_source": zero.entity_id}
+    hass.states.async_set("sensor.kitchen_timer_feed", '{"timers":[]}')
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.panel_timers").state == "1"
+    # The dashboard card is served by the integration.
+    client = await hass_client_no_auth()
+    response = await client.get("/room_companion_static/room-companion-timers-card.js")
+    assert response.status == 200
+    assert "room-companion-timers-card" in await response.text()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 
 async def test_show_message_by_esphome_device(hass: HomeAssistant, panel_calls) -> None:
     """Resolve the exact ESPHome device, even with its notify entity disabled."""

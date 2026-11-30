@@ -10,10 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 import logging
+from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_UNAVAILABLE, Platform
 from homeassistant.core import (
@@ -28,6 +30,7 @@ from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from . import panel
 from .assets import AssetStore, AssetView, InfoView
@@ -67,6 +70,9 @@ SERVICE_DISMISS_MESSAGE = "dismiss_message"
 SERVICE_RESEND_LYRICS = "resend_lyrics"
 SERVICE_PLAY_CAMERA_AUDIO = "play_camera_audio"
 SERVICE_SET_TIMER_FEEDS = "set_timer_feeds"
+# The dashboard card (www/), served by the integration and loaded on every dashboard.
+CARD_URL = "/room_companion_static/room-companion-timers-card.js"
+CARD_FILE = Path(__file__).parent / "www" / "room-companion-timers-card.js"
 
 
 @dataclass
@@ -99,6 +105,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[DOMAIN] = {"store": store, "cameras": cams, "snapshots": snapshots}
     hass.http.register_view(InfoView())
     hass.http.register_view(AssetView(store, cams, snapshots))
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=False)])
+    if "frontend" in hass.config.components:
+        from homeassistant.components.frontend import add_extra_js_url
+
+        # The version busts browser caches after an update.
+        version = (await async_get_integration(hass, DOMAIN)).version
+        add_extra_js_url(hass, f"{CARD_URL}?v={version}")
 
     async def _stop(_: Event) -> None:
         await snapshots.async_stop()
