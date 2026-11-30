@@ -52,7 +52,7 @@ from .notifications import Messenger, internal_url
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.NOTIFY, Platform.NUMBER]
+PLATFORMS = [Platform.NOTIFY, Platform.NUMBER, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CHECK_INTERVAL = timedelta(minutes=5)
 

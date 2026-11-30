@@ -27,7 +27,9 @@
           "base_url": "Home Assistant address for the panel",
           "glyph_font": "Font for missing characters (optional)",
           "camera_source": "Live camera source",
-          "go2rtc_url": "go2rtc address (optional)"
+          "go2rtc_url": "go2rtc address (optional)",
+          "timer_feeds": "Timer feeds",
+          "assist_feeds": "Assist activity feeds"
         },
         "data_description": {
           "media_players": "The players this panel shows. When a track starts, their lyrics come from LRCLIB once. Players opened on the panel mid-song get theirs when the screen opens.",
@@ -38,7 +40,9 @@
           "base_url": "Where the panel reaches Home Assistant, for example http://192.168.1.2:8123. Leave empty to use Home Assistant's local network address.",
           "glyph_font": "Characters the device's fonts lack are drawn with the bundled Noto Sans (Latin, Greek, Cyrillic), Noto Sans SC (Chinese, Japanese kana) and Noto Sans KR (Korean). To prefer another font, enter the path of a TTF or OTF file on the Home Assistant host, for example /config/fonts/MyFont.ttf; the bundled fonts still cover what it lacks.",
           "camera_source": "For panels whose camera source is Room Companion. Automatic uses the WebRTC Camera integration when it is installed, else go2rtc.",
-          "go2rtc_url": "Your go2rtc server, for example http://192.168.1.10:1984. Leave empty to use Frigate's (port 1984) or Home Assistant's own go2rtc when it listens on the network. Cameras go2rtc does not know are added from their stream address."
+          "go2rtc_url": "Your go2rtc server, for example http://192.168.1.10:1984. Leave empty to use Frigate's (port 1984) or Home Assistant's own go2rtc when it listens on the network. Cameras go2rtc does not know are added from their stream address.",
+          "timer_feeds": "Select sensors that publish the Room Companion timer feed format.",
+          "assist_feeds": "Select sensors that publish the Room Companion Assist activity feed format."
         }
       }
     }

@@ -151,3 +151,36 @@ async def test_mid_song_request(hass: HomeAssistant, panel_calls, aioclient_mock
     await hass.async_block_till_done()
     sent = [c for c in panel_calls if c.service.endswith("_set_lyrics")]
     assert sent[-1].data == {"entity_id": "media_player.radio", "title": "Song", "lrc": "[00:01.00] mid"}
+
+
+async def test_display_feeds(hass: HomeAssistant, panel_calls) -> None:
+    """Expose readable states and attributes from the configured modern feeds."""
+    hass.states.async_set("sensor.kitchen_timers", '{"timers":[]}')
+    hass.states.async_set("sensor.kitchen_assist", '{"state":"idle","sequence":0,"text":""}')
+    entry = await _setup(hass, {
+        "timer_feeds": ["sensor.kitchen_timers"],
+        "assist_feeds": ["sensor.kitchen_assist"],
+    })
+    timer = "sensor.panel_kitchen_timers_countdown"
+    assist = "sensor.panel_kitchen_assist_activity"
+    assert hass.states.get(timer).state == "idle"
+    assert hass.states.get(assist).attributes["sequence"] == 0
+    hass.states.async_set("sensor.kitchen_timers", '{"timers":[{"name":"Tea","state":"active","duration":240,"remaining":239}]}')
+    hass.states.async_set("sensor.kitchen_assist", '{"state":"speaking","sequence":2,"text":"Ready"}')
+    await hass.async_block_till_done()
+    assert hass.states.get(timer).state == "active"
+    attributes = hass.states.get(timer).attributes
+    assert attributes["remaining"] == 239
+    assert attributes["timers"][0]["remaining"] == "0:03:59"
+    assert attributes["timers"][0]["local_time_iso"]
+    assert hass.states.get(assist).state == "speaking"
+    assert hass.states.get(assist).attributes["text"] == "Ready"
+    for entity, payload in (
+        ("sensor.kitchen_timers", '{"schema":"onx.timer.v1","state":"idle","timers":[]}'),
+        ("sensor.kitchen_assist", '{"schema":"onx.assist.v1","e":"idle","n":2,"t":""}'),
+    ):
+        hass.states.async_set(entity, payload)
+    await hass.async_block_till_done()
+    assert hass.states.get(timer).state == "unavailable"
+    assert hass.states.get(assist).state == "unavailable"
+    assert await hass.config_entries.async_unload(entry.entry_id)

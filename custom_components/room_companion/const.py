@@ -12,6 +12,8 @@ CONF_PREFIX: Final = "prefix"  # The panel's ESPHome action prefix (its node nam
 CONF_TOKEN: Final = "token"  # Secret path segment of the panel's local asset URLs.
 
 # Options.
+CONF_TIMER_FEEDS: Final = "timer_feeds"
+CONF_ASSIST_FEEDS: Final = "assist_feeds"
 CONF_MEDIA_PLAYERS: Final = "media_players"
 CONF_LYRICS: Final = "lyrics"
 CONF_TIMEOUT: Final = "timeout"

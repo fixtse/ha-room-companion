@@ -14,6 +14,7 @@ from homeassistant.helpers import selector
 from . import panel
 from .cameras import SOURCE_AUTO, SOURCES
 from .const import (
+    CONF_ASSIST_FEEDS,
     CONF_BASE_URL,
     CONF_CAMERA_SOURCE,
     CONF_GLYPH_FONT,
@@ -23,6 +24,7 @@ from .const import (
     CONF_LYRICS,
     CONF_MEDIA_PLAYERS,
     CONF_PREFIX,
+    CONF_TIMER_FEEDS,
     CONF_TIMEOUT,
     CONF_TOKEN,
     DEFAULT_TIMEOUT,
@@ -34,6 +36,10 @@ from .const import (
 def options_schema(options: dict[str, Any]) -> vol.Schema:
     """The panel's options form."""
     return vol.Schema({
+        vol.Optional(CONF_TIMER_FEEDS, default=options.get(CONF_TIMER_FEEDS, [])):
+            selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", multiple=True)),
+        vol.Optional(CONF_ASSIST_FEEDS, default=options.get(CONF_ASSIST_FEEDS, [])):
+            selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", multiple=True)),
         vol.Optional(CONF_MEDIA_PLAYERS, default=options.get(CONF_MEDIA_PLAYERS, [])):
             selector.EntitySelector(selector.EntitySelectorConfig(domain="media_player", multiple=True)),
         vol.Optional(CONF_LYRICS, default=options.get(CONF_LYRICS, True)): selector.BooleanSelector(),
