@@ -212,3 +212,46 @@ async def test_zero_profile_timer_feed(hass: HomeAssistant, panel_calls) -> None
     await hass.async_block_till_done()
     assert hass.states.get(feed).state == "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+
+async def test_show_message_by_esphome_device(hass: HomeAssistant, panel_calls) -> None:
+    """Resolve the exact ESPHome device, even with its notify entity disabled."""
+    import pytest
+    from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
+    from homeassistant.core import Context
+    from homeassistant.exceptions import ServiceValidationError, Unauthorized
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+
+    esphome = MockConfigEntry(domain="esphome", data={"device_name": PREFIX.replace("_", "-")})
+    esphome.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    device = registry.async_get_or_create(config_entry_id=esphome.entry_id,
+                                          identifiers={("esphome", "aa:bb")}, name="Kitchen display")
+    await _setup(hass)
+    entities = er.async_get(hass)
+    notify = entities.async_get_entity_id("notify", DOMAIN, f"{PREFIX}_notify")
+    entities.async_update_entity(notify, disabled_by=er.RegistryEntryDisabler.USER)
+    hass.states.async_remove(notify)
+    admin = await hass.auth.async_create_user("Panel administrator", group_ids=[GROUP_ID_ADMIN])
+    context = Context(user_id=admin.id)
+    devices = await hass.services.async_call(DOMAIN, "notification_devices", {},
+                                              blocking=True, return_response=True, context=context)
+    assert devices == {"device_ids": [device.id]}
+    await hass.services.async_call(DOMAIN, "show_message", {"device_id": device.id, "message": "Tea is ready"},
+                                   blocking=True, context=context)
+    assert panel_calls[-1].service == f"{PREFIX}_show_message"
+    assert panel_calls[-1].data["message"] == "Tea is ready"
+    count = len(panel_calls)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "show_message", {"device_id": "0" * 32, "message": "No"},
+                                       blocking=True, context=context)
+    ordinary = await hass.auth.async_create_user("Ordinary user", group_ids=[GROUP_ID_USER])
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(DOMAIN, "show_message", {"device_id": device.id, "message": "No"},
+                                       blocking=True, context=Context(user_id=ordinary.id))
+    assert len(panel_calls) == count
+    hass.services.async_remove("esphome", f"{PREFIX}_show_message")
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "show_message", {"device_id": device.id, "message": "Offline"},
+                                       blocking=True, context=context)

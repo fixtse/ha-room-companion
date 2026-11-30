@@ -1,10 +1,15 @@
+notification_devices: {}
 show_message:
   fields:
     panel:
-      required: true
       selector:
         config_entry:
           integration: room_companion
+    device_id:
+      selector:
+        device:
+          filter:
+            - integration: esphome
     title:
       example: Washing machine
       selector:

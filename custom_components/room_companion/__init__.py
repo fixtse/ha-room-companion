@@ -21,9 +21,10 @@ from homeassistant.core import (
     EventStateChangedData,
     HomeAssistant,
     ServiceCall,
+    SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
@@ -59,6 +60,7 @@ CHECK_INTERVAL = timedelta(minutes=5)
 
 ATTR_PANEL = "panel"
 SERVICE_SHOW_MESSAGE = "show_message"
+SERVICE_NOTIFICATION_DEVICES = "notification_devices"
 SERVICE_DISMISS_MESSAGE = "dismiss_message"
 SERVICE_RESEND_LYRICS = "resend_lyrics"
 SERVICE_PLAY_CAMERA_AUDIO = "play_camera_audio"
@@ -112,12 +114,49 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             entries.append(entry)
         return entries
 
+    async def _require_admin(call: ServiceCall) -> None:
+        if call.context.user_id:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_active or not user.is_admin:
+                raise Unauthorized(context=call.context)
+
+    def _notification_panels() -> dict[str, RoomCompanionConfigEntry]:
+        matches = {}
+        ambiguous = set()
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state is not ConfigEntryState.LOADED:
+                continue
+            device_id = panel.find_panel(hass, entry.data[CONF_PREFIX]).device_id
+            if not device_id or device_id in ambiguous:
+                continue
+            if device_id in matches:
+                matches.pop(device_id)
+                ambiguous.add(device_id)
+            else:
+                matches[device_id] = entry
+        return matches
+
+    async def notification_devices(call: ServiceCall) -> dict[str, list[str]]:
+        await _require_admin(call)
+        return {"device_ids": sorted(_notification_panels())}
+
     async def show_message(call: ServiceCall) -> None:
-        for entry in _entries(call):
-            await entry.runtime_data.messenger.show(
+        device_id = call.data.get("device_id")
+        if device_id:
+            await _require_admin(call)
+            entry = _notification_panels().get(device_id)
+            if entry is None:
+                raise ServiceValidationError("No Room Companion panel matches this ESPHome device")
+            entries = [entry]
+        else:
+            entries = _entries(call)
+        for entry in entries:
+            sent = await entry.runtime_data.messenger.show(
                 call.data.get("title", ""), call.data["message"],
                 call.data.get("image_url", ""), call.data.get("timeout"),
             )
+            if device_id and not sent:
+                raise ServiceValidationError("The Room Companion panel did not accept the message")
 
     async def dismiss_message(call: ServiceCall) -> None:
         for entry in _entries(call):
@@ -148,13 +187,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         }, blocking=False)
 
     panels = vol.All(cv.ensure_list, [cv.string])
-    hass.services.async_register(DOMAIN, SERVICE_SHOW_MESSAGE, show_message, vol.Schema({
-        vol.Required(ATTR_PANEL): panels,
-        vol.Optional("title", default=""): cv.string,
-        vol.Required("message"): cv.string,
-        vol.Optional("image_url", default=""): cv.string,
-        vol.Optional("timeout"): vol.All(vol.Coerce(int), vol.Range(min=0, max=86400)),
-    }))
+    hass.services.async_register(
+        DOMAIN, SERVICE_NOTIFICATION_DEVICES, notification_devices,
+        schema=vol.Schema({}), supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(DOMAIN, SERVICE_SHOW_MESSAGE, show_message, vol.All(
+        vol.Schema({
+            vol.Exclusive(ATTR_PANEL, "destination"): panels,
+            vol.Exclusive("device_id", "destination"): cv.string,
+            vol.Optional("title", default=""): cv.string,
+            vol.Required("message"): cv.string,
+            vol.Optional("image_url", default=""): cv.string,
+            vol.Optional("timeout"): vol.All(vol.Coerce(int), vol.Range(min=0, max=86400)),
+        }),
+        cv.has_at_least_one_key(ATTR_PANEL, "device_id"),
+    ))
     hass.services.async_register(DOMAIN, SERVICE_DISMISS_MESSAGE, dismiss_message,
                                  vol.Schema({vol.Required(ATTR_PANEL): panels}))
     hass.services.async_register(DOMAIN, SERVICE_RESEND_LYRICS, resend_lyrics,

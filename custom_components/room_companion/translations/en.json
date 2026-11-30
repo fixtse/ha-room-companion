@@ -77,6 +77,10 @@
     }
   },
   "services": {
+    "notification_devices": {
+      "name": "List panel notification devices",
+      "description": "Return ESPHome device IDs for configured Room Companion panels."
+    },
     "show_message": {
       "name": "Show message",
       "description": "Shows a message, with an optional picture, in the panel's notification centre. Home Assistant downloads the picture and serves it to the panel at the right size.",
@@ -85,6 +89,7 @@
           "name": "Panel",
           "description": "The Room Companion panel."
         },
+        "device_id": {"name": "ESPHome panel device", "description": "Select the ESPHome device for a configured panel."},
         "title": {
           "name": "Title",
           "description": "Heading of the message."
