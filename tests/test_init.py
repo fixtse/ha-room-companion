@@ -343,6 +343,35 @@ async def test_panel_timers_from_the_panel(hass: HomeAssistant, panel_calls) -> 
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_feeds_resent_when_the_panel_registers_its_actions(hass: HomeAssistant) -> None:
+    """A panel that reconnects (new firmware) gets its feeds once ESPHome registers its actions."""
+    from datetime import timedelta
+
+    from homeassistant.core import ServiceCall
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    hass.states.async_set("sensor.kitchen_timers", '{"timers":[]}')
+    calls: list[ServiceCall] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call)
+
+    # Set up while the panel is offline: nothing can be sent.
+    entry = await _setup(hass, {"timer_feeds": ["sensor.kitchen_timers"]})
+    assert not calls
+    for action in ("show_message", "set_companion", "set_feeds", "set_timer_sources"):
+        hass.services.async_register("esphome", f"{PREFIX}_{action}", record)
+    await hass.async_block_till_done()
+    assert not calls, "Wait until every action is registered"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+    await hass.async_block_till_done()
+    sent = {call.service.removeprefix(PREFIX + "_"): call.data for call in calls}
+    assert sent["set_feeds"]["timers"] == "sensor.panel_kitchen_timers_countdown"
+    assert sent["set_timer_sources"] == {"sources": "sensor.kitchen_timers"}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 
 async def test_show_message_by_esphome_device(hass: HomeAssistant, panel_calls) -> None:
     """Resolve the exact ESPHome device, even with its notify entity disabled."""

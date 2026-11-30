@@ -17,7 +17,7 @@ import voluptuous as vol
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP, STATE_UNAVAILABLE, Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_SERVICE_REGISTERED, STATE_UNAVAILABLE, Platform
 from homeassistant.core import (
     Event,
     EventStateChangedData,
@@ -28,7 +28,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv, entity_registry as er, issue_registry as ir
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
@@ -52,6 +52,7 @@ from .const import (
     CONF_TOKEN,
     DEFAULT_TIMEOUT,
     DOMAIN,
+    ESPHOME_DOMAIN,
     URL_BASE,
 )
 from .lyrics import PanelLyrics
@@ -62,6 +63,7 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.NOTIFY, Platform.NUMBER, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CHECK_INTERVAL = timedelta(minutes=5)
+ANNOUNCE_DELAY = 2  # Seconds after the panel's last action registration.
 
 ATTR_PANEL = "panel"
 SERVICE_SHOW_MESSAGE = "show_message"
@@ -309,6 +311,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomCompanionConfigEntry
         """Tell newer firmware where its assets, feeds and lyrics offset are."""
         if base is not None and panel.has_action(hass, prefix, ACTION_SET_COMPANION):
             await panel.call(hass, prefix, ACTION_SET_COMPANION, {"url": base})
+        await announce_feeds()
+        if data.offset_ms and panel.has_action(hass, prefix, ACTION_SET_LYRICS_OFFSET):
+            await panel.call(hass, prefix, ACTION_SET_LYRICS_OFFSET, {"offset_ms": data.offset_ms})
+
+    async def announce_feeds() -> None:
+        """The Assist and timer feeds; the firmware ignores an unchanged list."""
         if panel.has_action(hass, prefix, ACTION_SET_FEEDS):
             await panel.call(hass, prefix, ACTION_SET_FEEDS, {
                 "assist": ",".join(data.assist_entities),
@@ -318,11 +326,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomCompanionConfigEntry
             await panel.call(hass, prefix, ACTION_SET_TIMER_SOURCES, {
                 "sources": ",".join(dict.fromkeys(options.get(CONF_TIMER_FEEDS, []))),
             })
-        if data.offset_ms and panel.has_action(hass, prefix, ACTION_SET_LYRICS_OFFSET):
-            await panel.call(hass, prefix, ACTION_SET_LYRICS_OFFSET, {"offset_ms": data.offset_ms})
 
     data.announce = announce
     found = panel.find_panel(hass, prefix)
+
+    # ESPHome registers the device's actions one by one when it (re)connects,
+    # sometimes after its entities are available again: tell it everything
+    # once they have all arrived.
+    pending: list[Any] = []
+
+    @callback
+    def _announce_later(_now: Any) -> None:
+        pending.clear()
+        hass.async_create_task(announce())
+
+    @callback
+    def _actions_registered(event: Event) -> None:
+        if event.data.get("domain") != ESPHOME_DOMAIN or not str(event.data.get("service", "")).startswith(prefix + "_"):
+            return
+        for cancel in pending:
+            cancel()
+        pending[:] = [async_call_later(hass, ANNOUNCE_DELAY, _announce_later)]
+
+    @callback
+    def _cancel_pending() -> None:
+        for cancel in pending:
+            cancel()
+
+    data.unsubs.append(hass.bus.async_listen(EVENT_SERVICE_REGISTERED, _actions_registered))
+    data.unsubs.append(_cancel_pending)
 
     # The panel opened a player mid-song without lyrics: send them.
     if found.device_id is not None:
@@ -362,6 +394,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomCompanionConfigEntry
         # A @callback runs on the event loop; a plain lambda would run in a
         # worker thread, where the issue registry must not be changed.
         _check_actions(hass, entry)
+        # A missed announcement must not leave the panel without its feeds.
+        hass.async_create_task(announce_feeds())
 
     _check_actions(hass, entry)
     data.unsubs.append(async_track_time_interval(hass, _recheck_actions, CHECK_INTERVAL))
