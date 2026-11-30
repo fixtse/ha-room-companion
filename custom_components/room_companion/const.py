@@ -33,6 +33,8 @@ ACTION_SET_LYRICS: Final = "set_lyrics"
 ACTION_SET_LYRICS_OFFSET: Final = "set_lyrics_offset"
 # Newer firmware: receives the base URL of the panel's local assets.
 ACTION_SET_COMPANION: Final = "set_companion"
+# Newer firmware: receives the integration's Assist activity and timer countdown sensors.
+ACTION_SET_FEEDS: Final = "set_feeds"
 # Fired by a panel whose player screen opened mid-song without lyrics.
 LYRICS_REQUEST_EVENT: Final = "esphome.room_companion_lyrics"
 

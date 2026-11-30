@@ -33,6 +33,7 @@ from .assets import AssetStore, AssetView, InfoView
 from .cameras import Cameras, Snapshots
 from .const import (
     ACTION_SET_COMPANION,
+    ACTION_SET_FEEDS,
     ACTION_SET_LYRICS_OFFSET,
     LYRICS_REQUEST_EVENT,
     CONF_BASE_URL,
@@ -72,6 +73,8 @@ class RoomCompanionData:
     messenger: Messenger
     lyrics: PanelLyrics
     offset_ms: int = 0  # Lyrics sync correction (number entity).
+    assist_entities: list[str] = field(default_factory=list)
+    timer_entities: list[str] = field(default_factory=list)
     unsubs: list[Any] = field(default_factory=list)
 
 
@@ -204,9 +207,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomCompanionConfigEntry
         data.unsubs.append(messenger.listen_kde(list(options.get(CONF_KDE_DEVICES, []))))
 
     async def announce() -> None:
-        """Tell newer firmware where its assets are, and the lyrics offset."""
+        """Tell newer firmware where its assets, feeds and lyrics offset are."""
         if base is not None and panel.has_action(hass, prefix, ACTION_SET_COMPANION):
             await panel.call(hass, prefix, ACTION_SET_COMPANION, {"url": base})
+        if panel.has_action(hass, prefix, ACTION_SET_FEEDS):
+            await panel.call(hass, prefix, ACTION_SET_FEEDS, {
+                "assist": ",".join(data.assist_entities),
+                "timers": ",".join(data.timer_entities),
+            })
         if data.offset_ms and panel.has_action(hass, prefix, ACTION_SET_LYRICS_OFFSET):
             await panel.call(hass, prefix, ACTION_SET_LYRICS_OFFSET, {"offset_ms": data.offset_ms})
 

@@ -163,6 +163,8 @@ async def test_display_feeds(hass: HomeAssistant, panel_calls) -> None:
     })
     timer = "sensor.panel_kitchen_timers_countdown"
     assist = "sensor.panel_kitchen_assist_activity"
+    feeds = [c for c in panel_calls if c.service.endswith("_set_feeds")]
+    assert feeds and feeds[-1].data == {"assist": assist, "timers": timer}
     assert hass.states.get(timer).state == "idle"
     assert hass.states.get(assist).attributes["sequence"] == 0
     hass.states.async_set("sensor.kitchen_timers", '{"timers":[{"name":"Tea","state":"active","duration":240,"remaining":239}]}')
