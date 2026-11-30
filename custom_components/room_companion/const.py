@@ -35,6 +35,10 @@ ACTION_SET_LYRICS_OFFSET: Final = "set_lyrics_offset"
 ACTION_SET_COMPANION: Final = "set_companion"
 # Newer firmware: receives the integration's Assist activity and timer countdown sensors.
 ACTION_SET_FEEDS: Final = "set_feeds"
+# Newer firmware: receives the source sensors selected as timer feeds, which its
+# configuration page lists in its Timers section (and changes through
+# room_companion.set_timer_feeds).
+ACTION_SET_TIMER_SOURCES: Final = "set_timer_sources"
 # Fired by a panel whose player screen opened mid-song without lyrics.
 LYRICS_REQUEST_EVENT: Final = "esphome.room_companion_lyrics"
 

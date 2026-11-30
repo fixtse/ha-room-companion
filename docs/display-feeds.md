@@ -21,8 +21,13 @@ encoded state within Home Assistant's 255-character state limit.
 The Room Companion sensor shows the state of the next timer, or `idle`.
 Its `name`, `duration`, `remaining`, `count`, and `timers` attributes
 carry the details. The timer list uses the external timer format supported by
-the panel, including a deadline for running timers. Register this resulting
-sensor under **Timers → Add timer** on the panel.
+the panel, including a deadline for running timers. The integration sends
+the resulting sensors to the panel; nothing needs registering there.
+
+The panel's and the knob's configuration pages show the same timer feeds in
+their **Timers** section. Adding a feed sensor there (**Add timer**) or removing
+it changes this option through the `room_companion.set_timer_feeds` action, and
+feeds chosen here appear there. The panel shows up to four timer feeds.
 
 ## Assist activity feed
 

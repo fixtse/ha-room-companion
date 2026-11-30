@@ -214,6 +214,51 @@ async def test_zero_profile_timer_feed(hass: HomeAssistant, panel_calls) -> None
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_set_timer_feeds_from_panel(hass: HomeAssistant, panel_calls) -> None:
+    """A panel's Timers section adds and removes feeds; options and the panel follow."""
+    import pytest
+    from homeassistant.exceptions import ServiceValidationError
+
+    hass.states.async_set("sensor.kitchen_timers", '{"timers":[]}')
+    hass.states.async_set("sensor.office_timers", '{"timers":[]}')
+    entry = await _setup(hass, {"timer_feeds": ["sensor.kitchen_timers"]})
+    sources = [c for c in panel_calls if c.service.endswith("_set_timer_sources")]
+    assert sources[-1].data == {"sources": "sensor.kitchen_timers"}
+
+    await hass.services.async_call(DOMAIN, "set_timer_feeds", {
+        "device": PREFIX.replace("_", "-"), "add": ["sensor.office_timers"],
+    }, blocking=True)
+    await hass.async_block_till_done()
+    assert entry.options["timer_feeds"] == ["sensor.kitchen_timers", "sensor.office_timers"]
+    sources = [c for c in panel_calls if c.service.endswith("_set_timer_sources")]
+    assert sources[-1].data == {"sources": "sensor.kitchen_timers,sensor.office_timers"}
+    feeds = [c for c in panel_calls if c.service.endswith("_set_feeds")]
+    assert feeds[-1].data["timers"].split(",") == [
+        "sensor.panel_kitchen_timers_countdown", "sensor.panel_office_timers_countdown"]
+
+    await hass.services.async_call(DOMAIN, "set_timer_feeds", {
+        "panel": entry.entry_id, "remove": ["sensor.kitchen_timers"],
+    }, blocking=True)
+    await hass.async_block_till_done()
+    assert entry.options["timer_feeds"] == ["sensor.office_timers"]
+    sources = [c for c in panel_calls if c.service.endswith("_set_timer_sources")]
+    assert sources[-1].data == {"sources": "sensor.office_timers"}
+
+    # Unchanged: the panel is told the current list again (its page may be stale).
+    count = len(sources)
+    await hass.services.async_call(DOMAIN, "set_timer_feeds", {
+        "device": PREFIX, "add": ["sensor.office_timers"],
+    }, blocking=True)
+    await hass.async_block_till_done()
+    assert len([c for c in panel_calls if c.service.endswith("_set_timer_sources")]) == count + 1
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "set_timer_feeds", {
+            "device": "other_panel", "add": ["sensor.office_timers"],
+        }, blocking=True)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 
 async def test_show_message_by_esphome_device(hass: HomeAssistant, panel_calls) -> None:
     """Resolve the exact ESPHome device, even with its notify entity disabled."""

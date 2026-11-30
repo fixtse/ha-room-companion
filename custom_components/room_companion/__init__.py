@@ -36,6 +36,7 @@ from .const import (
     ACTION_SET_COMPANION,
     ACTION_SET_FEEDS,
     ACTION_SET_LYRICS_OFFSET,
+    ACTION_SET_TIMER_SOURCES,
     LYRICS_REQUEST_EVENT,
     CONF_BASE_URL,
     CONF_KDE,
@@ -43,6 +44,7 @@ from .const import (
     CONF_LYRICS,
     CONF_MEDIA_PLAYERS,
     CONF_PREFIX,
+    CONF_TIMER_FEEDS,
     CONF_TIMEOUT,
     CONF_TOKEN,
     DEFAULT_TIMEOUT,
@@ -64,6 +66,7 @@ SERVICE_NOTIFICATION_DEVICES = "notification_devices"
 SERVICE_DISMISS_MESSAGE = "dismiss_message"
 SERVICE_RESEND_LYRICS = "resend_lyrics"
 SERVICE_PLAY_CAMERA_AUDIO = "play_camera_audio"
+SERVICE_SET_TIMER_FEEDS = "set_timer_feeds"
 
 
 @dataclass
@@ -78,6 +81,7 @@ class RoomCompanionData:
     assist_entities: list[str] = field(default_factory=list)
     timer_entities: list[str] = field(default_factory=list)
     unsubs: list[Any] = field(default_factory=list)
+    announce: Any = None  # Coroutine function: tell the panel its assets and feeds again.
 
 
 type RoomCompanionConfigEntry = ConfigEntry[RoomCompanionData]
@@ -186,7 +190,33 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             "media_content_type": "music", "announce": True,
         }, blocking=False)
 
+    async def set_timer_feeds(call: ServiceCall) -> None:
+        # Called by a panel's configuration page (its device name in "device")
+        # or by anyone with the panel's config entry. Add/remove, not a full
+        # list, so a page that has not seen a newer change cannot undo it.
+        await _require_admin(call)
+        device = (call.data.get("device") or "").replace("-", "_")
+        if device:
+            entry = next((e for e in hass.config_entries.async_entries(DOMAIN)
+                          if e.data[CONF_PREFIX] == device and e.state is ConfigEntryState.LOADED), None)
+            if entry is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN, translation_key="panel_not_loaded",
+                    translation_placeholders={"panel": device},
+                )
+        else:
+            entry = _entries(call)[0]
+        remove = set(call.data.get("remove", []))
+        feeds = [e for e in entry.options.get(CONF_TIMER_FEEDS, []) if e not in remove]
+        feeds += [e for e in call.data.get("add", []) if e not in feeds and e not in remove]
+        if feeds != list(entry.options.get(CONF_TIMER_FEEDS, [])):
+            # The options listener reloads the entry, which announces the new feeds.
+            hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_TIMER_FEEDS: feeds})
+        else:
+            await entry.runtime_data.announce()
+
     panels = vol.All(cv.ensure_list, [cv.string])
+    sensors = vol.All(cv.ensure_list, [cv.entity_domain("sensor")])
     hass.services.async_register(
         DOMAIN, SERVICE_NOTIFICATION_DEVICES, notification_devices,
         schema=vol.Schema({}), supports_response=SupportsResponse.ONLY,
@@ -212,6 +242,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         vol.Optional("device"): cv.string,
         vol.Optional("stream"): cv.string,
     }))
+    hass.services.async_register(DOMAIN, SERVICE_SET_TIMER_FEEDS, set_timer_feeds, vol.All(
+        vol.Schema({
+            vol.Exclusive(ATTR_PANEL, "destination"): cv.string,
+            vol.Exclusive("device", "destination"): cv.string,
+            vol.Optional("add", default=[]): sensors,
+            vol.Optional("remove", default=[]): sensors,
+        }),
+        cv.has_at_least_one_key(ATTR_PANEL, "device"),
+    ))
     return True
 
 
@@ -262,9 +301,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: RoomCompanionConfigEntry
                 "assist": ",".join(data.assist_entities),
                 "timers": ",".join(data.timer_entities),
             })
+        if panel.has_action(hass, prefix, ACTION_SET_TIMER_SOURCES):
+            await panel.call(hass, prefix, ACTION_SET_TIMER_SOURCES, {
+                "sources": ",".join(dict.fromkeys(options.get(CONF_TIMER_FEEDS, []))),
+            })
         if data.offset_ms and panel.has_action(hass, prefix, ACTION_SET_LYRICS_OFFSET):
             await panel.call(hass, prefix, ACTION_SET_LYRICS_OFFSET, {"offset_ms": data.offset_ms})
 
+    data.announce = announce
     found = panel.find_panel(hass, prefix)
 
     # The panel opened a player mid-song without lyrics: send them.

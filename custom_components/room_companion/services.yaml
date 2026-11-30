@@ -67,3 +67,23 @@ play_camera_audio:
       example: front_door
       selector:
         text:
+set_timer_feeds:
+  fields:
+    panel:
+      selector:
+        config_entry:
+          integration: room_companion
+    device:
+      example: onx3248g035-dbbc54
+      selector:
+        text:
+    add:
+      selector:
+        entity:
+          domain: sensor
+          multiple: true
+    remove:
+      selector:
+        entity:
+          domain: sensor
+          multiple: true

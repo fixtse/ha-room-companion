@@ -21,7 +21,8 @@ def panel_calls(hass: HomeAssistant) -> list[ServiceCall]:
     async def record(call: ServiceCall) -> None:
         calls.append(call)
 
-    for action in ("show_message", "dismiss_message", "set_lyrics", "set_lyrics_offset", "set_companion", "set_feeds"):
+    for action in ("show_message", "dismiss_message", "set_lyrics", "set_lyrics_offset", "set_companion", "set_feeds",
+                   "set_timer_sources"):
         hass.services.async_register("esphome", f"{PREFIX}_{action}", record)
     return calls
 

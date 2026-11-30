@@ -89,7 +89,10 @@
           "name": "Panel",
           "description": "The Room Companion panel."
         },
-        "device_id": {"name": "ESPHome panel device", "description": "Select the ESPHome device for a configured panel."},
+        "device_id": {
+          "name": "ESPHome panel device",
+          "description": "Select the ESPHome device for a configured panel."
+        },
         "title": {
           "name": "Title",
           "description": "Heading of the message."
@@ -147,6 +150,28 @@
         "stream": {
           "name": "Stream name",
           "description": "A go2rtc stream name or stream address to use instead of finding it. Optional."
+        }
+      }
+    },
+    "set_timer_feeds": {
+      "name": "Change timer feeds",
+      "description": "Adds or removes timer feed sensors of a panel, the same list as the Timer feeds option. The panels' configuration pages call it from their Timers section.",
+      "fields": {
+        "panel": {
+          "name": "Panel",
+          "description": "The Room Companion panel."
+        },
+        "device": {
+          "name": "Panel device name",
+          "description": "The panel's ESPHome device name, instead of Panel."
+        },
+        "add": {
+          "name": "Add",
+          "description": "Timer feed sensors to add."
+        },
+        "remove": {
+          "name": "Remove",
+          "description": "Timer feed sensors to remove."
         }
       }
     }
