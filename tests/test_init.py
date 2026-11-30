@@ -189,3 +189,26 @@ async def test_display_feeds(hass: HomeAssistant, panel_calls) -> None:
     assert hass.states.get(timer).state == "unavailable"
     assert hass.states.get(assist).state == "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_zero_profile_timer_feed(hass: HomeAssistant, panel_calls) -> None:
+    """Only the selected Zero profile is sent to a panel, with action identity."""
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    source = registry.async_get_or_create("sensor", "assistant_zero", "profile-one", suggested_object_id="zero_maria_timers")
+    other = registry.async_get_or_create("sensor", "assistant_zero", "profile-two", suggested_object_id="zero_alex_timers")
+    row = {"timer_id": "11111111-1111-4111-8111-111111111111", "label": "Tea", "status": "paused",
+           "duration": "0:10:00", "remaining": "0:02:00", "fire_time": None, "local_time_iso": None}
+    attributes = {"name": "Tea", "duration": 600, "remaining": 120, "count": 1, "timers": [row]}
+    hass.states.async_set(source.entity_id, "paused", attributes)
+    hass.states.async_set(other.entity_id, "paused", {**attributes, "name": "Private"})
+    entry = await _setup(hass, {"timer_feeds": [source.entity_id]})
+    feed = "sensor.panel_zero_maria_timers_countdown"
+    calls = [call for call in panel_calls if call.service.endswith("_set_feeds")]
+    assert calls[-1].data["timers"] == feed
+    assert hass.states.get(feed).attributes["timers"] == [{**row, "control_entity": source.entity_id}]
+    hass.states.async_set(source.entity_id, "unavailable")
+    await hass.async_block_till_done()
+    assert hass.states.get(feed).state == "unavailable"
+    assert await hass.config_entries.async_unload(entry.entry_id)

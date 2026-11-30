@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import Event, EventStateChangedData, State, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 
 from . import RoomCompanionConfigEntry
@@ -104,18 +105,27 @@ class DisplayFeed(SensorEntity):
     def _read(self, source: State | None) -> None:
         result = None
         if source is not None:
-            try:
-                payload = json.loads(source.state)
-            except (ValueError, RecursionError):
-                payload = None
-            if isinstance(payload, dict) and "schema" not in payload:
-                result = _assist(payload) if self._kind == "assist" else _timers(payload, source.last_updated)
-        if result is not None:
-            state, attributes = result
-            if self._kind == "assist":
-                attributes["activity"] = {"state": state, **attributes, "source": self._source}
-            elif self._source.endswith("_timer_feed"):
-                for timer in attributes["timers"]:
-                    timer["source"] = self._source
+            registered = er.async_get(self.hass).async_get(self._source)
+            if self._kind == "timers" and registered and registered.platform == "assistant_zero":
+                timers = source.attributes.get("timers")
+                if source.state in TIMER_STATES | {"idle"} and isinstance(timers, list):
+                    result = source.state, {
+                        **{key: source.attributes[key] for key in ("name", "duration", "remaining", "count")},
+                        "timers": [{**timer, "control_entity": self._source} for timer in timers],
+                    }
+            else:
+                try:
+                    payload = json.loads(source.state)
+                except (ValueError, RecursionError):
+                    payload = None
+                if isinstance(payload, dict) and "schema" not in payload:
+                    result = _assist(payload) if self._kind == "assist" else _timers(payload, source.last_updated)
+                if result is not None:
+                    state, attributes = result
+                    if self._kind == "assist":
+                        attributes["activity"] = {"state": state, **attributes, "source": self._source}
+                    elif self._source.endswith("_timer_feed"):
+                        for timer in attributes["timers"]:
+                            timer["source"] = self._source
         self._attr_available = result is not None
         self._attr_native_value, self._attr_extra_state_attributes = result or (None, None)
