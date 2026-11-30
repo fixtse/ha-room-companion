@@ -175,6 +175,7 @@ async def test_display_feeds(hass: HomeAssistant, panel_calls) -> None:
     assert attributes["remaining"] == 239
     assert attributes["timers"][0]["remaining"] == "0:03:59"
     assert attributes["timers"][0]["local_time_iso"]
+    assert attributes["feed_source"] == "sensor.kitchen_timers"
     assert hass.states.get(assist).state == "speaking"
     assert hass.states.get(assist).attributes["text"] == "Ready"
     assert hass.states.get(assist).attributes["activity"] == {
@@ -208,6 +209,7 @@ async def test_zero_profile_timer_feed(hass: HomeAssistant, panel_calls) -> None
     calls = [call for call in panel_calls if call.service.endswith("_set_feeds")]
     assert calls[-1].data["timers"] == feed
     assert hass.states.get(feed).attributes["timers"] == [{**row, "control_entity": source.entity_id}]
+    assert hass.states.get(feed).attributes["feed_source"] == source.entity_id
     hass.states.async_set(source.entity_id, "unavailable")
     await hass.async_block_till_done()
     assert hass.states.get(feed).state == "unavailable"

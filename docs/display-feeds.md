@@ -20,7 +20,7 @@ encoded state within Home Assistant's 255-character state limit.
 
 The Room Companion sensor shows the state of the next timer, or `idle`.
 Its `name`, `duration`, `remaining`, `count`, and `timers` attributes
-carry the details. The timer list uses the external timer format supported by
+carry the details, and `feed_source` names the selected feed sensor. The timer list uses the external timer format supported by
 the panel, including a deadline for running timers. The integration sends
 the resulting sensors to the panel; nothing needs registering there.
 

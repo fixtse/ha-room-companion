@@ -127,5 +127,8 @@ class DisplayFeed(SensorEntity):
                     elif self._source.endswith("_timer_feed"):
                         for timer in attributes["timers"]:
                             timer["source"] = self._source
+        if result is not None and self._kind == "timers":
+            # Lets a configuration page map this sensor back to its feed.
+            result[1]["feed_source"] = self._source
         self._attr_available = result is not None
         self._attr_native_value, self._attr_extra_state_attributes = result or (None, None)
