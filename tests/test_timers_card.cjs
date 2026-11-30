@@ -13,12 +13,15 @@ const { chromium } = require('playwright');
     await page.evaluate(() => {
       const now = Date.now() / 1000;
       window.calls = [];
-      window.hass = { locale: { language: 'en' }, callService: (d, s, data) => { calls.push([d, s, data]); return Promise.resolve(); }, states: {
+      window.hass = { locale: { language: 'en' }, services: { google_home: { delete_timer: {} } }, callService: (d, s, data) => { calls.push([d, s, data]); return Promise.resolve(); }, states: {
         'button.kitchen_stop_timer_alarm': { entity_id: 'button.kitchen_stop_timer_alarm', state: 'unknown', attributes: {} },
         'sensor.panel_timers': { entity_id: 'sensor.panel_timers', state: '3', attributes: { friendly_name: 'Panel timers', room_companion_timers: true, timers: [
           { label: 'Tea', status: 'ringing', duration: '0:04:00', remaining: '0:00:00', fire_time: now - 5, stop_button: 'button.kitchen_stop_timer_alarm' },
           { label: 'Pasta', status: 'active', duration: '0:10:00', remaining: '0:05:00', fire_time: now + 125 },
           { label: 'Bread', status: 'paused', duration: '0:10:00', remaining: '0:04:00', fire_time: null, control_entity: 'sensor.zero_maria_timers', timer_id: 'abc' },
+          { label: 'Pizza', status: 'active', duration: '0:15:00', remaining: '0:15:00', fire_time: now + 600, helper: 'timer.pizza' },
+          { label: 'Rice', status: 'paused', duration: '0:15:00', remaining: '0:07:00', fire_time: null, helper: 'timer.rice' },
+          { label: 'Oven', status: 'active', duration: '0:20:00', remaining: '0:12:00', fire_time: now + 700, google_entity: 'sensor.living_timers', timer_id: 'g1' },
         ] } },
         'sensor.empty_timers': { entity_id: 'sensor.empty_timers', state: '0', attributes: { room_companion_timers: true, timers: [] } },
       } };
@@ -27,8 +30,12 @@ const { chromium } = require('playwright');
     });
     const rows = () => page.evaluate(() => [...card.shadowRoot.querySelectorAll('.timer')].map((r) => [r.querySelector('.name').textContent, r.querySelector('.time').textContent, r.querySelector('.detail').textContent, r.className]));
     let list = await rows();
-    assert.equal(list.length, 3);
-    assert.deepEqual(list.map((r) => r[0]), ['Tea', 'Pasta', 'Bread']);
+    assert.equal(list.length, 6);
+    assert.deepEqual(list.map((r) => r[0]), ['Tea', 'Pasta', 'Bread', 'Pizza', 'Rice', 'Oven']);
+    const actions = (i) => page.evaluate((i) => [...card.shadowRoot.querySelectorAll(`[data-index="${i}"][data-action]`)].map((b) => b.dataset.action), i);
+    assert.deepEqual(await actions(3), ['pause', 'add_minute', 'cancel']);
+    assert.deepEqual(await actions(4), ['resume', 'cancel'], 'timer.change only accepts running helpers');
+    assert.deepEqual(await actions(5), ['cancel']);
     assert.match(list[0][2], /Time is up/); assert.match(list[0][3], /ringing/);
     assert.match(list[1][1], /^2:0[45]$/); assert.match(list[1][2], /^Ends /);
     assert.equal(list[2][1], '4:00'); assert.match(list[2][2], /^Paused · 10:00 timer/);
@@ -36,10 +43,15 @@ const { chromium } = require('playwright');
     await page.evaluate(() => card.shadowRoot.querySelector('[data-index="0"][data-action="stop"]').click());
     await page.evaluate(() => card.shadowRoot.querySelector('[data-index="2"][data-action="resume"]').click());
     await page.evaluate(() => card.shadowRoot.querySelector('[data-index="2"][data-action="add_minute"]').click());
+    for (const [i, action] of [[3, 'add_minute'], [4, 'resume'], [5, 'cancel']])
+      await page.evaluate(([i, action]) => card.shadowRoot.querySelector(`[data-index="${i}"][data-action="${action}"]`).click(), [i, action]);
     assert.deepEqual(await page.evaluate(() => calls), [
       ['button', 'press', { entity_id: 'button.kitchen_stop_timer_alarm' }],
       ['assistant_zero', 'control_timer', { entity_id: 'sensor.zero_maria_timers', timer_id: 'abc', action: 'resume' }],
       ['assistant_zero', 'control_timer', { entity_id: 'sensor.zero_maria_timers', timer_id: 'abc', action: 'add_minute' }],
+      ['timer', 'change', { entity_id: 'timer.pizza', duration: '00:01:00' }],
+      ['timer', 'start', { entity_id: 'timer.rice' }],
+      ['google_home', 'delete_timer', { entity_id: 'sensor.living_timers', timer_id: 'g1' }],
     ]);
     assert.equal(await page.evaluate(() => card.shadowRoot.querySelectorAll('[data-index="1"][data-action]').length), 0, 'Satellite timers without a feed control show no buttons');
     // Live countdown without new states.

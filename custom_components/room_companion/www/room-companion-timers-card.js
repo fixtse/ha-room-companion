@@ -91,16 +91,32 @@
 
     _act(t, action) {
       if (action === "stop" && t.stop_button) this._call("button", "press", { entity_id: t.stop_button });
+      else if (t.helper) {
+        const entity_id = t.helper;
+        if (action === "pause") this._call("timer", "pause", { entity_id });
+        else if (action === "resume") this._call("timer", "start", { entity_id });
+        else if (action === "cancel") this._call("timer", "cancel", { entity_id });
+        else if (action === "add_minute") this._call("timer", "change", { entity_id, duration: "00:01:00" });
+      } else if (t.google_entity && t.timer_id && action === "cancel")
+        this._call("google_home", "delete_timer", { entity_id: t.google_entity, timer_id: t.timer_id });
       else if (t.control_entity && t.timer_id)
         this._call("assistant_zero", "control_timer", { entity_id: t.control_entity, timer_id: t.timer_id, action });
     }
 
+    // Controls a timer's source supports: Home Assistant timer helpers, Zero
+    // timers, Google Home timers (cancel), and Stop for a ringing voice
+    // satellite or panel timer.
     _controls(t) {
       const buttons = [];
+      const running = t.status === "active" || t.status === "paused";
       if (t.status === "ringing" && t.stop_button && this._hass.states[t.stop_button]) buttons.push(["stop", "mdi:stop", "Stop"]);
-      if (t.control_entity && t.timer_id && (t.status === "active" || t.status === "paused")) {
+      if (running && (t.helper || (t.control_entity && t.timer_id))) {
         buttons.push(t.status === "paused" ? ["resume", "mdi:play", "Resume"] : ["pause", "mdi:pause", "Pause"]);
-        buttons.push(["add_minute", "mdi:plus", "Add 1 minute"], ["cancel", "mdi:close", "Cancel"]);
+        // timer.change only accepts running helpers.
+        if (!t.helper || t.status === "active") buttons.push(["add_minute", "mdi:plus", "Add 1 minute"]);
+        buttons.push(["cancel", "mdi:close", "Cancel"]);
+      } else if (t.google_entity && t.timer_id && this._hass.services?.google_home?.delete_timer) {
+        buttons.push(["cancel", "mdi:close", "Cancel"]);
       }
       return buttons;
     }
@@ -199,7 +215,7 @@
   window.customCards.push({
     type: TAG,
     name: "Room Companion timers",
-    description: "Every timer of a Room Companion panel's timer feeds, with live countdowns and controls.",
+    description: "Every timer a Room Companion panel shows (timer feeds, its own Assist timers, timer helpers, Google Home timers), with live countdowns and controls.",
     preview: true,
     documentationURL: "https://github.com/fixtse/ha-room-companion/blob/main/docs/timers-card.md",
   });

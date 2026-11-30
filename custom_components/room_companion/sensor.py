@@ -8,9 +8,11 @@ from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import Event, EventStateChangedData, State, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from . import RoomCompanionConfigEntry
-from .const import CONF_ASSIST_FEEDS, CONF_TIMER_FEEDS
+from .const import CONF_ASSIST_FEEDS, CONF_PREFIX, CONF_TIMER_FEEDS
+from .panel import find_panel
 
 ASSIST_STATES = {"listening", "transcribed", "speaking", "idle", "error"}
 TIMER_STATES = {"active", "paused", "ringing"}
@@ -152,14 +154,51 @@ class DisplayFeed(SensorEntity):
         self._attr_native_value, self._attr_extra_state_attributes = result or (None, None)
 
 
-class PanelTimers(SensorEntity):
-    """Every timer of the panel's timer feeds in one list, for dashboards.
+GOOGLE_STATUS = {"set": "active", "running": "active", "active": "active", "paused": "paused", "ringing": "ringing"}
 
+
+def _helper_row(state: State) -> dict | None:
+    """A timer.* helper as a timer row, while it runs or is paused."""
+    if state.state not in ("active", "paused"):
+        return None
+    attributes = state.attributes
+    end = dt_util.parse_datetime(str(attributes.get("finishes_at") or "")) if state.state == "active" else None
+    row = {
+        "label": attributes.get("friendly_name") or state.entity_id, "status": state.state,
+        "duration": attributes.get("duration") or "0:00:00", "remaining": attributes.get("remaining") or "0:00:00",
+        "fire_time": end.timestamp() if end else None, "local_time_iso": end.isoformat() if end else None,
+        "helper": state.entity_id, "feed_source": state.entity_id,
+    }
+    if end:
+        row["remaining"] = _clock(max(0, round((end - dt_util.utcnow()).total_seconds())))
+    return row
+
+
+def _google_rows(state: State) -> list[dict]:
+    """A Google Home timers sensor's running, paused and ringing timers."""
+    rows = []
+    for timer in state.attributes.get("timers") or []:
+        if not isinstance(timer, dict) or (status := GOOGLE_STATUS.get(str(timer.get("status")))) is None:
+            continue
+        row = {**timer, "status": status, "label": timer.get("label") or state.attributes.get("friendly_name") or "",
+               "feed_source": state.entity_id}
+        if timer.get("timer_id"):
+            row["google_entity"] = state.entity_id
+        rows.append(row)
+    return rows
+
+
+class PanelTimers(SensorEntity):
+    """Every timer the panel shows, in one list, for dashboards.
+
+    Sources: the entry's timer feeds; the panel's own Assist timers (its
+    "Timer feed" sensor); and the timer.* helpers and timer sensors registered
+    on the panel (its "Timer entities" sensor), read here from Home Assistant.
     The state is the number of timers; the timers attribute lists them, ringing
-    first, then running by end time, then paused. Each row names its feed
-    (feed_source) and, when it can be controlled, how: Zero timers carry
-    control_entity and timer_id (assistant_zero.control_timer); a ringing voice
-    satellite timer names its stop_button.
+    first, then running by end time, then paused. Each row names its source
+    (feed_source) and how to control it: helper (timer.*), control_entity and
+    timer_id (Zero, assistant_zero.control_timer), google_entity and timer_id
+    (Google Home), stop_button (a ringing voice satellite or panel timer).
     """
 
     _attr_should_poll = False
@@ -167,25 +206,68 @@ class PanelTimers(SensorEntity):
     _attr_native_unit_of_measurement = "timers"
 
     def __init__(self, entry: RoomCompanionConfigEntry, sources: list[str]) -> None:
+        self._entry = entry
         self._sources = sources
+        self._tracked: tuple[str, ...] = ()
+        self._unsub = None
         self._attr_unique_id = f"{entry.entry_id}:panel_timers"
         self._attr_name = f"{entry.title} timers"
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if self._sources:
-            self.async_on_remove(async_track_state_change_event(self.hass, self._sources, self._changed))
+        self.async_on_remove(self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_changed))
+        self.async_on_remove(self._untrack)
         self._read()
+
+    @callback
+    def _untrack(self) -> None:
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+
+    @callback
+    def _registry_changed(self, _event: Event) -> None:
+        # The panel's own timer sensors appear when newer firmware connects.
+        self._read()
+        self.async_write_ha_state()
 
     @callback
     def _changed(self, _event: Event[EventStateChangedData]) -> None:
         self._read()
         self.async_write_ha_state()
 
+    def _own(self) -> tuple[str | None, str | None]:
+        """The panel's "Timer feed" and "Timer entities" sensors."""
+        device = find_panel(self.hass, self._entry.data[CONF_PREFIX]).device_id
+        if device is None:
+            return None, None
+        feed = listed = None
+        for item in er.async_entries_for_device(er.async_get(self.hass), device):
+            if item.domain != "sensor" or item.platform != "esphome":
+                continue
+            if item.entity_id.endswith("_timer_feed"):
+                feed = item.entity_id
+            elif item.entity_id.endswith("_timer_entities"):
+                listed = item.entity_id
+        return feed, listed
+
     @callback
     def _read(self) -> None:
+        own_feed, listing = self._own()
+        listed = []
+        if listing and (state := self.hass.states.get(listing)) and state.state not in ("unknown", "unavailable"):
+            listed = [e for e in dict.fromkeys(state.state.split(",")) if er.valid_entity_id(e)]
+        feeds = list(dict.fromkeys(self._sources + ([own_feed] if own_feed else [])))
+        entities = [e for e in listed if e not in feeds]
+        tracked = tuple(dict.fromkeys(feeds + entities + ([listing] if listing else [])))
+        if tracked != self._tracked:
+            self._untrack()
+            self._tracked = tracked
+            if tracked:
+                self._unsub = async_track_state_change_event(self.hass, list(tracked), self._changed)
+
         rows, available = [], []
-        for source in self._sources:
+        for source in feeds:
             result = read_timer_feed(self.hass, source, self.hass.states.get(source))
             if result is None:
                 continue
@@ -195,9 +277,19 @@ class PanelTimers(SensorEntity):
                 if source.endswith("_timer_feed"):
                     row["stop_button"] = f"button.{source[7:-len('_timer_feed')]}_stop_timer_alarm"
                 rows.append(row)
+        for entity in entities:
+            state = self.hass.states.get(entity)
+            if state is None or state.state in ("unknown", "unavailable"):
+                continue
+            if entity.startswith("timer."):
+                if (row := _helper_row(state)) is not None:
+                    rows.append(row)
+            elif isinstance(state.attributes.get("timers"), list) and "feed_source" not in state.attributes:
+                rows.extend(_google_rows(state))
         rank = {"ringing": 0, "active": 1, "paused": 2}
         rows.sort(key=lambda row: (rank.get(row.get("status"), 3), row.get("fire_time") or float("inf")))
         self._attr_native_value = len(rows)
         self._attr_extra_state_attributes = {
-            "room_companion_timers": True, "feeds": self._sources, "available_feeds": available, "timers": rows,
+            "room_companion_timers": True, "feeds": feeds, "available_feeds": available,
+            "timer_entities": entities, "timers": rows,
         }

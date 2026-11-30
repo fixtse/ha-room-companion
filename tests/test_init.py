@@ -295,6 +295,54 @@ async def test_panel_timers_sensor(hass: HomeAssistant, hass_client_no_auth, pan
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_panel_timers_from_the_panel(hass: HomeAssistant, panel_calls) -> None:
+    """The panel's own Assist timers and the helpers and Google timers registered on it."""
+    from datetime import timedelta
+
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+    from homeassistant.util import dt as dt_util
+
+    esphome = MockConfigEntry(domain="esphome", data={"device_name": PREFIX.replace("_", "-")})
+    esphome.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=esphome.entry_id,
+                                                    identifiers={("esphome", "aa:bb")}, name="Kitchen display")
+    entities = er.async_get(hass)
+    entities.async_get_or_create("sensor", "esphome", "feed", device_id=device.id,
+                                 suggested_object_id="kitchen_display_timer_feed")
+    entities.async_get_or_create("sensor", "esphome", "listed", device_id=device.id,
+                                 suggested_object_id="kitchen_display_timer_entities")
+    end = dt_util.utcnow() + timedelta(minutes=3)
+    hass.states.async_set("sensor.kitchen_display_timer_feed",
+                          '{"count":1,"timers":[{"name":"Eggs","state":"ringing","duration":300,"remaining":0}]}')
+    hass.states.async_set("timer.pasta", "active", {"friendly_name": "Pasta", "duration": "0:10:00",
+                                                    "remaining": "0:10:00", "finishes_at": end.isoformat()})
+    hass.states.async_set("timer.idle", "idle", {"duration": "0:05:00"})
+    hass.states.async_set("sensor.living_timers", "2026-11-30T18:00:00+00:00", {"friendly_name": "Living timers", "timers": [
+        {"timer_id": "g1", "label": "Oven", "status": "set", "duration": "0:20:00", "remaining": "0:12:00",
+         "fire_time": end.timestamp() + 600, "local_time_iso": None},
+        {"timer_id": "g2", "label": "Done", "status": "none"},
+    ]})
+    hass.states.async_set("sensor.kitchen_display_timer_entities", "timer.pasta,timer.idle,sensor.living_timers")
+    entry = await _setup(hass)
+    state = hass.states.get("sensor.panel_timers")
+    eggs, pasta, oven = state.attributes["timers"]
+    assert state.state == "3"
+    assert eggs["label"] == "Eggs" and eggs["status"] == "ringing"
+    assert eggs["stop_button"] == "button.kitchen_display_stop_timer_alarm"
+    assert pasta["helper"] == "timer.pasta" and pasta["status"] == "active" and pasta["fire_time"] == end.timestamp()
+    assert oven["google_entity"] == "sensor.living_timers" and oven["status"] == "active"
+    assert state.attributes["timer_entities"] == ["timer.pasta", "timer.idle", "sensor.living_timers"]
+    # The list follows the panel's registrations and the entities' states.
+    hass.states.async_set("timer.pasta", "paused", {"friendly_name": "Pasta", "duration": "0:10:00", "remaining": "0:04:00"})
+    await hass.async_block_till_done()
+    assert [t["status"] for t in hass.states.get("sensor.panel_timers").attributes["timers"]] == ["ringing", "active", "paused"]
+    hass.states.async_set("sensor.kitchen_display_timer_entities", "timer.pasta")
+    hass.states.async_set("sensor.kitchen_display_timer_feed", '{"count":0,"timers":[]}')
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.panel_timers").state == "1"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 
 async def test_show_message_by_esphome_device(hass: HomeAssistant, panel_calls) -> None:
     """Resolve the exact ESPHome device, even with its notify entity disabled."""
