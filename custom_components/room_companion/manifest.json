@@ -4,6 +4,7 @@
   "after_dependencies": [
     "camera",
     "esphome",
+    "ffmpeg",
     "frontend",
     "media_player"
   ],
